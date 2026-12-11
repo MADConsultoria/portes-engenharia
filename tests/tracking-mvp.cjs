@@ -80,10 +80,10 @@ async function run() {
   let handler, calls = 0, outbound;
   let taskResponse = { ok: true, json: async () => ({ id: 'qa_task', custom_fields: outbound.custom_fields }) };
   const backend = vm.createContext({
-    require: name => name === 'http' ? { createServer(fn) { handler = fn; return { listen() {} }; } } : name === './clickup-lead' ? require('../clickup-lead') : require(name),
+    require: name => name === 'http' ? { createServer(fn) { handler = fn; return { listen() {} }; } } : name.startsWith('./') ? require(require('node:path').join(root, name)) : require(name),
     __dirname: root, process: { env: { CLICKUP_API_TOKEN: 'synthetic', CLICKUP_LIST_ID: '123' } },
     console: { log() {}, error() {}, warn() {} }, Buffer, URL, AbortSignal,
-    fetch: async (_, options) => { calls++; if (options.body) outbound = JSON.parse(options.body); return taskResponse; }
+    fetch: async (endpoint, options) => { if (new URL(endpoint).pathname.endsWith('/field')) return { ok: true, json: async () => ({ fields: [] }) }; calls++; if (options.body) outbound = JSON.parse(options.body); return taskResponse; }
   });
   vm.runInContext(read('_server.js'), backend);
   async function request(data) {

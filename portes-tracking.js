@@ -16,6 +16,39 @@
     });
     window.sessionStorage.setItem('portes_attribution_v1', JSON.stringify(attribution));
   } catch (_) {}
+  var partnerAttribution = {};
+  var partnerRegistry = window.PortesPartners;
+  if (partnerRegistry) {
+    var location = window.location;
+    var host = partnerRegistry.domain(location.hostname);
+    var partnerQuery = new URLSearchParams(location.search);
+    var explicitPartner = partnerRegistry.fromPath(location.pathname) || partnerRegistry.get(partnerQuery.get('parceiro'));
+    var savedPartner;
+    try { savedPartner = JSON.parse(window.sessionStorage.getItem('portes_partner_v1') || 'null'); } catch (_) {}
+    if (!savedPartner || savedPartner.entry_domain !== host || !partnerRegistry.get(savedPartner.partner_id)) savedPartner = null;
+    var selected = explicitPartner || (savedPartner && partnerRegistry.get(savedPartner.partner_id)) || partnerRegistry.defaultPartner(host);
+    partnerAttribution = {
+      partner_id: selected.id,
+      entry_domain: host,
+      entry_path: explicitPartner
+        ? (partnerRegistry.entryPath(partnerQuery.get('origem_pagina')) || partnerRegistry.entryPath(location.pathname) || '/')
+        : (savedPartner && partnerRegistry.entryPath(savedPartner.entry_path)) || partnerRegistry.entryPath(location.pathname) || '/'
+    };
+    try { window.sessionStorage.setItem('portes_partner_v1', JSON.stringify(partnerAttribution)); } catch (_) {}
+  }
+  // Carry the attribution in the analysis link too, including when storage is blocked.
+  document.addEventListener('click', function (event) {
+    try {
+      var link = event.target.closest('a[href]');
+      if (!link || !partnerRegistry) return;
+      var target = new URL(link.getAttribute('href'), document.baseURI || window.location.href);
+      if (target.origin !== window.location.origin || !/^\/(?:analise\/?)?$/.test(target.pathname)) return;
+      Object.keys(attribution).forEach(function (key) { if (!target.searchParams.has(key)) target.searchParams.set(key, attribution[key]); });
+      target.searchParams.set('parceiro', partnerAttribution.partner_id);
+      target.searchParams.set('origem_pagina', partnerAttribution.entry_path);
+      link.setAttribute('href', target.pathname + target.search + target.hash);
+    } catch (_) {}
+  }, true);
   function trackPortesEvent(name, params) {
     try {
       window.dataLayer = window.dataLayer || [];
@@ -48,7 +81,7 @@
       } catch (_) {}
     },
     leadData: function (owner) {
-      try { return Object.assign({}, attribution, { diagnostic_session_id: attempt(owner).id }); } catch (_) { return {}; }
+      try { return Object.assign({}, attribution, partnerAttribution, { diagnostic_session_id: attempt(owner).id }); } catch (_) { return {}; }
     },
     leadCreated: function (owner, result, status) {
       try {

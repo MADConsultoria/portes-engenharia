@@ -1,4 +1,5 @@
 const fields = require('./clickup-fields.json');
+const partners = require('./portes-partners');
 
 function normalizePhone(value) {
   const raw = String(value || '').trim();
@@ -10,7 +11,7 @@ function normalizePhone(value) {
   return null;
 }
 
-function buildCustomFields(lead) {
+function buildCustomFields(lead, partnerField = null) {
   const custom_fields = [], pending = [];
   const add = (index, value) => {
     if (value !== undefined && value !== null && value !== '') custom_fields.push({ id: fields[index].id, value });
@@ -64,6 +65,10 @@ function buildCustomFields(lead) {
     id: '98f9c9ed-42d4-4968-8e76-da70a4268d8f',
     value: isMeta ? '4429159c-109c-4454-a304-dfd8e1b79a9b' : '6d386e98-2c20-4c38-9591-1ad6668a7c41',
   });
+  const partner = partners.get(lead.tracking?.partner_id);
+  if (partner && partnerField && ['short_text', 'text'].includes(partnerField.type)) {
+    custom_fields.push({ id: partnerField.id, value: partner.name });
+  }
   return { custom_fields, pending };
 }
 

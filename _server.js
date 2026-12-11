@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const url = require('url');
 const { buildCustomFields, fieldsMatch } = require('./clickup-lead');
+const partners = require('./portes-partners');
+const { resolvePartnerField } = require('./clickup-partner-field');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -84,7 +86,7 @@ function readJson(req) {
   });
 }
 
-function validateLead(data) {
+function validateLead(data, req) {
   const nome = typeof data.nome === 'string' ? data.nome.trim() : '';
   const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
   const fone = typeof data.fone === 'string' ? data.fone.trim() : '';
@@ -104,6 +106,14 @@ function validateLead(data) {
     if (key === 'diagnostic_session_id' && !/^[a-zA-Z0-9_-]{1,100}$/.test(value)) continue;
     if (value) tracking[key] = value;
   }
+  let referer;
+  try { referer = new URL(String(req?.headers?.referer || '')); } catch (_) {}
+  const currentDomain = partners.domain(req?.headers?.host) || partners.domain(referer?.hostname);
+  tracking.partner_id = (partners.get(source.partner_id) || partners.defaultPartner(currentDomain)).id;
+  const entryDomain = partners.domain(source.entry_domain);
+  if (entryDomain && (!currentDomain || entryDomain === currentDomain)) tracking.entry_domain = entryDomain;
+  else if (currentDomain) tracking.entry_domain = currentDomain;
+  tracking.entry_path = partners.entryPath(source.entry_path) || partners.entryPath(referer?.pathname) || '/';
   const land = {};
   if (['Já possuo o terreno', 'Estou negociando um terreno'].includes(answers[8])) {
     for (const key of ['area', 'value']) {
@@ -132,6 +142,9 @@ function buildTaskDescription(lead, req) {
     answers,
     '',
     '## Origem',
+    `- **Parceiro de origem:** ${partners.get(lead.tracking.partner_id).name}`,
+    `- **Domínio de entrada:** ${lead.tracking.entry_domain || 'Não informado'}`,
+    `- **Página de entrada:** ${lead.tracking.entry_path}`,
     `- **Pagina:** ${referer}`,
     `- **Recebido em:** ${new Date().toISOString()}`,
     ...Object.entries(lead.tracking || {}).map(([key, value]) => `- **${key}:** ${value}`),
@@ -189,7 +202,8 @@ async function createClickUpTask(lead, req) {
 
   if (!token || !configuredListId) throw new Error('CLICKUP_NOT_CONFIGURED');
   const listId = await resolveClickUpListId(configuredListId, token, apiBase);
-  const { custom_fields, pending } = buildCustomFields(lead);
+  const partnerField = await resolvePartnerField(listId, token, apiBase, fetch);
+  const { custom_fields, pending } = buildCustomFields(lead, partnerField);
   const description = buildTaskDescription(lead, req) + (pending.length
     ? '\n\n## Pendências da integração\n' + pending.map(item => `- ${item}`).join('\n') : '');
   if (pending.length) console.warn('ClickUp mapping pending:', JSON.stringify({ session: lead.tracking?.diagnostic_session_id, pending }));
@@ -258,7 +272,7 @@ async function handleLead(req, res) {
   }
 
   try {
-    const lead = validateLead(await readJson(req));
+    const lead = validateLead(await readJson(req), req);
     if (lead && lead.bot) return sendJson(res, 200, { ok: true });
     if (!lead) return sendJson(res, 400, { ok: false, error: 'Confira os dados informados.' });
 
@@ -318,6 +332,19 @@ const server = http.createServer(async (req, res) => {
     const search = url.parse(req.url).search || '';
     res.writeHead(308, { Location: '/construidas/' + search });
     return res.end();
+  }
+
+  // Known partner routes render the same homepage with root-relative resolution.
+  // Only registered slugs are accepted; existing pages and assets retain their routes.
+  const partner = partners.fromPath(reqPath);
+  if (partner) {
+    if (!reqPath.endsWith('/')) {
+      res.writeHead(308, { Location: reqPath + '/' + (url.parse(req.url).search || '') });
+      return res.end();
+    }
+    const html = await fs.promises.readFile(path.join(root, 'index.html'), 'utf8');
+    res.writeHead(200, { 'Content-Type': MIME['.html'] });
+    return res.end(req.method === 'HEAD' ? undefined : html.replace('<head>', '<head>\n<base href="/">'));
   }
 
   if (reqPath.endsWith('/')) reqPath += 'index.html';

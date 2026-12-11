@@ -10,9 +10,10 @@ let handler, saved, creates = 0, checks = 0, apiResult;
 const backend = vm.createContext({
   __dirname: root, process: { env: { CLICKUP_API_TOKEN: 'fake-token', CLICKUP_LIST_ID: '123' } },
   require: name => name === 'http' ? { createServer(fn) { handler = fn; return { listen() {} }; } }
-    : name === './clickup-lead' ? require('../clickup-lead') : require(name),
-  console, AbortSignal,
+    : name.startsWith('./') ? require(require('node:path').join(root, name)) : require(name),
+  console, AbortSignal, URL,
   fetch: async (endpoint, options) => {
+    if (new URL(endpoint).pathname.endsWith('/field')) return { ok: true, json: async () => ({ fields: [] }) };
     if (options.method === 'POST') {
       assert.equal(endpoint, 'https://api.clickup.com/api/v2/list/123/task');
       creates++;
@@ -69,7 +70,8 @@ async function run() {
   await form.submitLead();
   assert.equal(apiResult.status, 201); assert.equal(apiResult.body.verified, true);
   assert.equal(form.state.done, true); assert.equal(creates, 1); assert.equal(checks, 1);
-  assert.equal(saved.custom_fields.length, 14);
+  assert.equal(saved.custom_fields.length, 15);
+  assert.equal(saved.custom_fields.find(f => f.id === '98f9c9ed-42d4-4968-8e76-da70a4268d8f').value, '6d386e98-2c20-4c38-9591-1ad6668a7c41');
   assert.equal(saved.name, 'Lead LP | Lead Fictício de Teste');
   assert(saved.markdown_content.includes('utm_source:** simulacao'));
   assert(saved.markdown_content.includes('diagnostic_session_id'));
