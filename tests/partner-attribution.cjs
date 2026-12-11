@@ -91,7 +91,7 @@ async function run(){
   assert.equal(redirect.headers.Location,'/everaldo/?utm_source=instagram');
   const home=await request('/everaldo/');
   assert.equal(home.status,200);assert(home.body.includes('<base href="/">'));
-  assert(home.body.includes('<script src="./portes-partners.js"></script>'));
+  assert(home.body.includes('<script src="./portes-partners.js?v=partners-1"></script>'));
   assert.equal((await request('/everaldo/','HEAD')).body,'');
   assert.equal((await request('/everaldo/','POST')).status,405);
   assert.equal((await request('/unknown-partner/')).status,404);
